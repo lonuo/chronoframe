@@ -129,6 +129,7 @@ export default eventHandler(async (event) => {
       Object.keys(headers).length ? { headers } : undefined,
     )
     if (!response.ok && response.status !== 304) {
+      await response.body?.cancel().catch(() => {})
       throw createError({ statusCode: 404, statusMessage: 'Photo not found' })
     }
     // Only upstream validators may answer 304: a synthetic ETag cannot
@@ -158,6 +159,11 @@ export default eventHandler(async (event) => {
       if (lastModified) setHeader(event, 'Last-Modified', lastModified)
       return null
     }
+    // Check the body before setting success headers: an error response
+    // must not carry the public cache policy into a shared cache.
+    if (!response.body) {
+      throw createError({ statusCode: 404, statusMessage: 'Photo not found' })
+    }
     event.node.res.statusCode = response.status
     for (const name of [
       'content-type',
@@ -173,10 +179,6 @@ export default eventHandler(async (event) => {
     }
     setHeader(event, 'Cache-Control', cacheControl)
     if (!restricted) removeResponseHeader(event, 'set-cookie')
-    if (etag) setHeader(event, 'ETag', etag)
-    if (!response.body) {
-      throw createError({ statusCode: 404, statusMessage: 'Photo not found' })
-    }
     return sendStream(event, Readable.fromWeb(response.body))
   }
 

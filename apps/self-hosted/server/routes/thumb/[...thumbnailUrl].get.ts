@@ -103,8 +103,10 @@ export default eventHandler(async (event) => {
     photo = buffer
   } else {
     const response = await fetch(url)
-    if (!response.ok)
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
       throw createError({ statusCode: 404, statusMessage: 'Photo not found' })
+    }
     photo = Buffer.from(await response.arrayBuffer())
   }
 

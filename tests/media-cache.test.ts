@@ -5,6 +5,7 @@ import {
   mediaNotModified,
   publicMediaCacheControl,
   RESTRICTED_MEDIA_CACHE_CONTROL,
+  sessionDetectionNames,
 } from '../apps/self-hosted/server/utils/media-cache.ts'
 
 test('public remote media gets app-owned shared-cache policy per kind', () => {
@@ -37,6 +38,8 @@ test('conditional requests match etag and last-modified validators', () => {
     true,
   )
   assert.equal(mediaNotModified({ ifNoneMatch: '*' }, { etag: '"abc"' }), true)
+  // '*' matches any existing representation, even without an upstream ETag.
+  assert.equal(mediaNotModified({ ifNoneMatch: '*' }, {}), true)
   // Commas inside quoted ETags are part of the tag, not list separators.
   assert.equal(
     mediaNotModified({ ifNoneMatch: '"a,b"' }, { etag: '"a,b"' }),
@@ -115,11 +118,42 @@ test('album access does not mint a session cookie for anonymous media', async ()
     ),
     'utf8',
   )
-  assert.match(source, /getCookie\(event, 'nuxt-session'\)/)
+  // Session detection follows the configured session name (with the
+  // nuxt-auth-utils default as fallback), never a hard-coded name.
+  assert.match(
+    source,
+    /sessionDetectionNames\(useRuntimeConfig\(event\)\.session\)/,
+  )
+  assert.match(source, /getCookie\(event, sessionCookieName\)/)
+  assert.match(source, /getHeader\(event, sessionHeaderName\)/)
+  assert.ok(!source.includes("getCookie(event, 'nuxt-session')"))
   assert.match(
     source,
     /hasSession \? await getUserSession\(event\) : undefined/,
   )
+})
+
+test('session detection names follow configuration with default fallback', () => {
+  assert.deepEqual(sessionDetectionNames(), {
+    cookieName: 'nuxt-session',
+    headerName: 'x-nuxt-session-session',
+  })
+  assert.deepEqual(sessionDetectionNames({}), {
+    cookieName: 'nuxt-session',
+    headerName: 'x-nuxt-session-session',
+  })
+  assert.deepEqual(sessionDetectionNames({ name: 'my-session' }), {
+    cookieName: 'my-session',
+    headerName: 'x-my-session-session',
+  })
+  assert.deepEqual(
+    sessionDetectionNames({ name: 'my-session', sessionHeader: 'X-Custom' }),
+    { cookieName: 'my-session', headerName: 'x-custom' },
+  )
+  assert.deepEqual(sessionDetectionNames({ sessionHeader: false }), {
+    cookieName: 'nuxt-session',
+    headerName: null,
+  })
 })
 
 test('public media responses strip the framework session cookie', async () => {

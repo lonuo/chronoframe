@@ -23,6 +23,32 @@ export function publicMediaCacheControl(kind: PublicMediaKind): string {
   return `public, max-age=86400, s-maxage=${sharedMaxAge}, stale-while-revalidate=86400`
 }
 
+/**
+ * Cookie/header names that mark a request as carrying a user session,
+ * derived from the configured session name (runtimeConfig.session, set by
+ * nuxt-auth-utils) with the module default as fallback. Detecting the
+ * session without creating one keeps anonymous media responses free of
+ * Set-Cookie; hard-coding the default name would misclassify signed-in
+ * admins as anonymous on deployments that rename the session.
+ */
+export function sessionDetectionNames(
+  sessionConfig?: {
+    name?: string | null
+    sessionHeader?: string | boolean | null
+  } | null,
+): { cookieName: string; headerName: string | null } {
+  const cookieName = sessionConfig?.name || 'nuxt-session'
+  // sessionHeader: false disables header-based sessions in h3, so a
+  // spoofed header must not count as carrying a session either.
+  const headerName =
+    sessionConfig?.sessionHeader === false
+      ? null
+      : typeof sessionConfig?.sessionHeader === 'string'
+        ? sessionConfig.sessionHeader.toLowerCase()
+        : `x-${cookieName.toLowerCase()}-session`
+  return { cookieName, headerName }
+}
+
 const normalizeEtag = (value: string) => value.trim().replace(/^W\//, '')
 
 /** Split an If-None-Match list on commas that are outside quoted ETags. */
@@ -57,11 +83,13 @@ export function mediaNotModified(
 ): boolean {
   const { ifNoneMatch, ifModifiedSince } = requestHeaders
   if (ifNoneMatch) {
-    if (!validators.etag) return false
-    const current = normalizeEtag(validators.etag)
     // '*' is a wildcard only as the whole header value; a quoted ETag may
     // itself contain commas (or a bare '*'), so split outside quotes only.
+    // Callers only ask about objects known to exist, so '*' matches even
+    // when the upstream sent no ETag of its own.
     if (ifNoneMatch.trim() === '*') return true
+    if (!validators.etag) return false
+    const current = normalizeEtag(validators.etag)
     return splitEtagList(ifNoneMatch).some(
       (value) => normalizeEtag(value) === current,
     )

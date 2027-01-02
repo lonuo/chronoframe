@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { eq, inArray } from 'drizzle-orm'
 import type { H3Event } from 'h3'
 import { tables, useDB } from './db'
+import { sessionDetectionNames } from './media-cache'
 
 const cookieName = `album_access_${DEFAULT_SITE.id}`
 const grantLifetimeSeconds = 7 * 24 * 60 * 60
@@ -124,9 +125,11 @@ export async function albumAccess(event: H3Event) {
   // request carries none. Media responses must not mint session cookies:
   // a Set-Cookie makes shared caches bypass otherwise public photos.
   // Without a session cookie there is no signed-in user to find anyway.
+  const { cookieName: sessionCookieName, headerName: sessionHeaderName } =
+    sessionDetectionNames(useRuntimeConfig(event).session)
   const hasSession =
-    Boolean(getCookie(event, 'nuxt-session')) ||
-    Boolean(getHeader(event, 'x-nuxt-session-session'))
+    Boolean(getCookie(event, sessionCookieName)) ||
+    Boolean(sessionHeaderName && getHeader(event, sessionHeaderName))
   const session = hasSession ? await getUserSession(event) : undefined
   const admin = Boolean(session?.user)
   const grants = readGrants(event)
